@@ -11,8 +11,8 @@ import { getDashboardPages, deleteDashboardPage } from '../../../actual-api.js';
 import { textContent } from '../../../utils/response.js';
 
 const pages = [
-  { id: 'page-1', name: 'Default', tombstone: false },
-  { id: 'page-2', name: 'Spending Plan', tombstone: false },
+  { id: 'page-1', name: 'Default', tombstone: false, sort_order: 0 },
+  { id: 'page-2', name: 'Spending Plan', tombstone: false, sort_order: 0 },
 ];
 
 describe('delete-dashboard-page handler', () => {
