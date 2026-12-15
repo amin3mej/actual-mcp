@@ -55,6 +55,7 @@ import * as holdBudgetForNextMonth from './budgets/hold-budget-for-next-month/in
 import * as resetBudgetHold from './budgets/reset-budget-hold/index.js';
 import * as createTransaction from './create-transaction/index.js';
 import * as importTransactions from './import-transactions/index.js';
+import * as makeTransfer from './make-transfer/index.js';
 import * as runBankSync from './run-bank-sync/index.js';
 import * as getSchedules from './schedules/get-schedules/index.js';
 import * as createSchedule from './schedules/create-schedule/index.js';
@@ -110,6 +111,7 @@ const writeTools = [
   deleteTransaction,
   createTransaction,
   importTransactions,
+  makeTransfer,
   runBankSync,
   createCustomReport,
   updateCustomReport,

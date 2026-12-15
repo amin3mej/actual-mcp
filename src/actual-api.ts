@@ -300,6 +300,31 @@ export function deleteTransaction(id: string): Promise<unknown> {
 }
 
 /**
+ * Link two existing transactions as a transfer pair.
+ *
+ * Mirrors the desktop client's "Make Transfer" batch action: sets both transactions'
+ * payee and transfer_id (and clears the category) in a single batch with
+ * runTransfers: false, so the transfer subsystem does not create duplicate counterparts.
+ * Reason: only the changed fields are sent, so computed fields from the AQL lookup
+ * (e.g. grouped subtransactions) never reach the database update.
+ */
+export async function makeTransfer(
+  fromTransaction: TransactionEntity,
+  toTransaction: TransactionEntity,
+  fromTransferPayeeId: string,
+  toTransferPayeeId: string
+): Promise<unknown> {
+  // Reason: Actual stores a cleared category as null, which TransactionEntity's optional string type does not allow.
+  return send('transactions-batch-update', {
+    updated: [
+      { id: fromTransaction.id, category: null, payee: toTransferPayeeId, transfer_id: toTransaction.id },
+      { id: toTransaction.id, category: null, payee: fromTransferPayeeId, transfer_id: fromTransaction.id },
+    ],
+    runTransfers: false,
+  } as unknown as Parameters<Handlers['transactions-batch-update']>[0]);
+}
+
+/**
  * Runs bank synchronization for one account or all linked accounts.
  */
 export async function runBankSync(accountId?: string): Promise<void> {
