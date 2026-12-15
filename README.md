@@ -74,6 +74,15 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 - **`update-rule`** - Update an existing transaction rule
 - **`delete-rule`** - Delete a transaction rule
 
+#### Schedules
+
+- **`get-schedules`** - List schedules (recurring and one-off bills and income) with account, payee, category, amount, recurrence and next date; optionally the next N dates of each
+- **`create-schedule`** - Create a schedule: account, payee and category by ID or name, amount in integer cents (exact, approximate or a range), monthly/weekly/yearly recurrence (every N periods, month days including the last day, end date or occurrence count, weekend handling), auto-posting, and links to existing transactions
+- **`update-schedule`** - Change only the given fields of a schedule, including its category (`null` removes it) and transaction links
+- **`delete-schedule`** - Delete a schedule by ID. Only schedules created in the same MCP session can be deleted unless `allowPreexisting: true` is passed
+
+> `create-schedule`, `update-schedule` and `delete-schedule` are write tools (`--enable-write`) and take `dryRun: true` to return what would change without saving.
+
 ### Prompts
 
 - **`financial-insights`** - Generate insights and recommendations based on your financial data
@@ -140,6 +149,8 @@ export ACTUAL_BUDGET_SYNC_ID="your-budget-id"
 # (default: 60000). Use 0 to sync before every call, or -1 to never sync.
 export ACTUAL_SYNC_TTL_MS="60000"
 ```
+
+Amounts are formatted with the budget's own currency and number format (in Actual: Settings → Formatting and Currency). A budget with no currency set gets plain numbers, since Actual itself is currency agnostic.
 
 Optional: separate encryption budget password
 
@@ -279,6 +290,29 @@ docker run -i --rm \
 > ⚠️ Important: When using --enable-bearer, the BEARER_TOKEN environment variable must be set.  
 > 🔒 This is highly recommended if you're exposing your server via a public URL.
 
+### Health check
+
+The HTTP server exposes a liveness endpoint at `GET /health` that returns `200` with
+`{"status":"ok"}` whenever the process is up. It is intentionally **not** protected by
+the bearer token.
+
+The Docker image is based on Alpine, which ships `wget` (but not `curl`). Add a healthcheck
+block to your container like this:
+
+**docker-compose.yml**
+
+```yaml
+services:
+  actual-mcp:
+    # ... elided ...
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+```
+
 ## Example Queries
 
 Once connected, you can ask Claude questions like:
@@ -334,7 +368,7 @@ npx @modelcontextprotocol/inspector node build/index.js
 
 ### E2E validation gate
 
-The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, and imports actually persist. It requires Docker to be running locally.
+The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, schedules, and imports actually persist. It requires Docker to be running locally.
 
 In CI, the `e2e-test` job in `.github/workflows/pr-validation.yml` only runs on release-please PRs (branch prefix `release-please--`) or when a PR is given the `run-e2e` label — it does not run on every PR by default, since it needs Docker and takes longer than the standard checks.
 
