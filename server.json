@@ -1,20 +1,20 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.s-stefanov/actual-mcp",
+  "name": "io.github.amin3mej/actual-mcp",
   "title": "Actual Budget MCP Server",
   "description": "MCP server exposing Actual Budget accounts, transactions, budgets and reporting to LLM assistants.",
-  "version": "1.15.1",
-  "websiteUrl": "https://github.com/s-stefanov/actual-mcp",
+  "version": "1.16.0",
+  "websiteUrl": "https://github.com/amin3mej/actual-mcp",
   "repository": {
-    "url": "https://github.com/s-stefanov/actual-mcp",
+    "url": "https://github.com/amin3mej/actual-mcp",
     "source": "github"
   },
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "actual-mcp",
-      "version": "1.15.1",
+      "identifier": "@amin3mej/actual-mcp",
+      "version": "1.16.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
@@ -55,8 +55,8 @@
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "actual-mcp",
-      "version": "1.15.1",
+      "identifier": "@amin3mej/actual-mcp",
+      "version": "1.16.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "streamable-http",
