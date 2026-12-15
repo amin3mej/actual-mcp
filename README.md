@@ -18,7 +18,7 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 
 #### Transaction & Account Management
 
-- **`get-transactions`** - Retrieve and filter transactions by account, date, amount, category, or payee
+- **`get-transactions`** - Retrieve and filter transactions by account, date, amount, category, payee, or notes, or list only uncategorized ones. Can also show the categories each payee has had before, to help suggest categories
 - **`create-transaction`** - Create a new transaction in an account with optional category, payee, and notes
 - **`update-transaction`** - Update an existing transaction with new category, payee, notes, or amount
 - **`get-accounts`** - Retrieve a list of all accounts with their current balance and ID
@@ -73,6 +73,27 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 - **`create-rule`** - Create a new transaction rule with conditions and actions
 - **`update-rule`** - Update an existing transaction rule
 - **`delete-rule`** - Delete a transaction rule
+
+#### Schedules
+
+- **`get-schedules`** - List schedules (recurring and one-off bills and income) with account, payee, category, amount, recurrence and next date; optionally the next N dates of each
+- **`create-schedule`** - Create a schedule: account, payee and category by ID or name, amount in integer cents (exact, approximate or a range), monthly/weekly/yearly recurrence (every N periods, month days including the last day, end date or occurrence count, weekend handling), auto-posting, and links to existing transactions
+- **`update-schedule`** - Change only the given fields of a schedule, including its category (`null` removes it) and transaction links
+- **`delete-schedule`** - Delete a schedule by ID. Only schedules created in the same MCP session can be deleted unless `allowPreexisting: true` is passed
+
+> `create-schedule`, `update-schedule` and `delete-schedule` are write tools (`--enable-write`) and take `dryRun: true` to return what would change without saving.
+
+#### Notes & Budget Templates
+
+- **`get-notes`** - Read the note on an account, category, category group or budget month, or list every note
+- **`update-note`** - Write such a note, using the note ID the Actual UI reads (e.g. `account-<id>` for accounts)
+- **`check-budget-templates`** - Validate every `#template` line in category notes and list the invalid ones
+- **`apply-budget-templates`** - Fill a month's budget from the templates, for all categories or only some
+
+#### Preferences & Reconciliation
+
+- **`get-preferences`** / **`set-preference`** - Read or change the budget's synced preferences, e.g. set `learn-categories` to `"false"` so categorising transactions no longer rewrites rules
+- **`reconcile-account`** - Compare a statement's closing balance with the account's cleared balance on that date and, when they match, lock those transactions as reconciled
 
 ### Prompts
 
@@ -140,6 +161,8 @@ export ACTUAL_BUDGET_SYNC_ID="your-budget-id"
 # (default: 60000). Use 0 to sync before every call, or -1 to never sync.
 export ACTUAL_SYNC_TTL_MS="60000"
 ```
+
+Amounts are formatted with the budget's own currency and number format (in Actual: Settings → Formatting and Currency). A budget with no currency set gets plain numbers, since Actual itself is currency agnostic.
 
 Optional: separate encryption budget password
 
@@ -279,6 +302,41 @@ docker run -i --rm \
 > ⚠️ Important: When using --enable-bearer, the BEARER_TOKEN environment variable must be set.  
 > 🔒 This is highly recommended if you're exposing your server via a public URL.
 
+For serverless or frequently restarted deployments, add `--stateless`:
+
+```bash
+actual-mcp --sse --stateless --port 3000
+```
+
+This makes the Streamable HTTP endpoints (`/` and `/mcp`) create a fresh transport for every
+request and omit `Mcp-Session-Id` response headers. Clients may continue sending an old session
+header after a container restart; stateless mode safely ignores it instead of returning
+`400 No valid session ID`. Stateful sessions remain the default, and the legacy `/sse` endpoint
+is unaffected.
+
+### Health check
+
+The HTTP server exposes a liveness endpoint at `GET /health` that returns `200` with
+`{"status":"ok"}` whenever the process is up. It is intentionally **not** protected by
+the bearer token.
+
+The Docker image is based on Alpine, which ships `wget` (but not `curl`). Add a healthcheck
+block to your container like this:
+
+**docker-compose.yml**
+
+```yaml
+services:
+  actual-mcp:
+    # ... elided ...
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+```
+
 ## Example Queries
 
 Once connected, you can ask Claude questions like:
@@ -334,7 +392,7 @@ npx @modelcontextprotocol/inspector node build/index.js
 
 ### E2E validation gate
 
-The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, and imports actually persist. It requires Docker to be running locally.
+The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, schedules, and imports actually persist. It requires Docker to be running locally.
 
 In CI, the `e2e-test` job in `.github/workflows/pr-validation.yml` only runs on release-please PRs (branch prefix `release-please--`) or when a PR is given the `run-e2e` label — it does not run on every PR by default, since it needs Docker and takes longer than the standard checks.
 
