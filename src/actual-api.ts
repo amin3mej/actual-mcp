@@ -284,8 +284,9 @@ export function deleteTransaction(id: string): Promise<unknown> {
 /**
  * Runs bank synchronization for one account or all linked accounts.
  */
-export function runBankSync(accountId?: string): Promise<void> {
-  return getActualConnection().run(() => api.runBankSync(accountId ? { accountId } : undefined));
+export async function runBankSync(accountId?: string): Promise<void> {
+  // Reason: @actual-app/api 26.12.0 resolves with a SyncResponse; callers only need completion.
+  await getActualConnection().run(() => api.runBankSync(accountId ? { accountId } : undefined));
 }
 
 /**
