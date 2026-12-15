@@ -23,7 +23,7 @@ export class SpendingByCategoryDataFetcher {
     const categories = await fetchAllCategories();
     const categoryGroups = await fetchAllCategoryGroups();
 
-    let transactions: Transaction[] = [];
+    let transactions: Transaction[];
     if (accountId) {
       transactions = await fetchTransactionsForAccount(accountId, start, end);
     } else {
