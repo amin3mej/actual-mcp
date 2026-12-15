@@ -1,16 +1,14 @@
 // ----------------------------
-// ACTUAL API: SCHEDULES, NOTES, BUDGET TEMPLATES, PREFERENCES, RECONCILIATION
+// ACTUAL API: NOTES, BUDGET TEMPLATES, PREFERENCES, RECONCILIATION
+// Reason: schedules live in actual-schedule-api.ts (fork #1), so #281's schedule wrappers are not carried over.
 // ----------------------------
 // Reason: kept apart from actual-api.ts so neither file grows past the 500-line limit.
 
 import * as api from '@actual-app/api';
-import type { APIScheduleEntity } from '@actual-app/core/server/api-models';
 import type { Handlers } from '@actual-app/core/types/handlers';
 import type { NoteEntity, TransactionEntity } from '@actual-app/core/types/models';
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { getActualConnection } from './integrations/actual/connection.js';
-
-export type { APIScheduleEntity };
 
 /** Result Actual returns after checking or applying budget templates. */
 export interface TemplateNotification {
@@ -27,48 +25,6 @@ export interface TemplateNotification {
  */
 async function send<K extends keyof Handlers>(name: K, args?: Parameters<Handlers[K]>[0]): Promise<unknown> {
   return getActualConnection().run((actualLib) => actualLib.send(name, args));
-}
-
-/**
- * Returns every schedule, including completed ones.
- */
-export function getSchedules(): Promise<APIScheduleEntity[]> {
-  return getActualConnection().run(() => api.getSchedules());
-}
-
-/**
- * Creates a schedule and returns its identifier.
- */
-export function createSchedule(schedule: Omit<APIScheduleEntity, 'id'>): Promise<string> {
-  return getActualConnection().run(() => api.createSchedule(schedule));
-}
-
-/**
- * Updates a schedule's name, payee, account, amount, date or posting flag.
- */
-export function updateSchedule(
-  id: string,
-  fields: Partial<APIScheduleEntity>,
-  resetNextDate?: boolean
-): Promise<string> {
-  return getActualConnection().run(() => api.updateSchedule(id, fields, resetNextDate));
-}
-
-/**
- * Marks a schedule completed (or active again), as the UI's Complete button does.
- *
- * Reason: the public API treats `completed` as system-managed and refuses it, so this
- * goes through the same handler the UI uses.
- */
-export async function setScheduleCompleted(id: string, completed: boolean): Promise<void> {
-  await send('schedule/update', { schedule: { id, completed } });
-}
-
-/**
- * Deletes a schedule and its underlying rule.
- */
-export function deleteSchedule(id: string): Promise<void> {
-  return getActualConnection().run(() => api.deleteSchedule(id));
 }
 
 /**

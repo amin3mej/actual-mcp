@@ -4,7 +4,7 @@ import { createMcpClient, type McpClientHandle } from './helpers/mcp-client.js';
 
 const ctx = inject('e2e');
 
-describe.skipIf(!ctx.syncId)('schedules, notes, templates, preferences, reconcile (e2e)', () => {
+describe.skipIf(!ctx.syncId)('notes, templates, preferences, reconcile (e2e)', () => {
   let mcp: McpClientHandle;
 
   beforeAll(async () => {
@@ -22,43 +22,6 @@ describe.skipIf(!ctx.syncId)('schedules, notes, templates, preferences, reconcil
     const read = await mcp.callTool('get-preferences', {});
     expect(read.isError).toBe(false);
     expect((JSON.parse(read.text) as Record<string, string>)['learn-categories']).toBe('false');
-  });
-
-  it('creates, updates and completes a monthly schedule', async () => {
-    const name = `E2E Rent ${randomUUID()}`;
-    const create = await mcp.callTool('create-schedule', {
-      name,
-      account: ctx.ids.accounts['Checking'],
-      payee: ctx.ids.payees['Whole Foods'],
-      amount: -120_000,
-      date: { frequency: 'monthly', interval: 1, start: '2025-03-01', endMode: 'never' },
-    });
-    expect(create.isError).toBe(false);
-    const { id } = JSON.parse(create.text) as { id: string };
-
-    const listed = JSON.parse((await mcp.callTool('get-schedules', {})).text) as Array<Record<string, unknown>>;
-    const created = listed.find((s) => s.id === id);
-    expect(created).toMatchObject({ name, amount: -120_000, amountOp: 'isapprox', payee_name: 'Whole Foods' });
-
-    const update = await mcp.callTool('update-schedule', { id, amount: -125_000, amountOp: 'isapprox' });
-    expect(update.isError).toBe(false);
-    const afterUpdate = JSON.parse((await mcp.callTool('get-schedules', {})).text) as Array<Record<string, unknown>>;
-    expect(afterUpdate.find((s) => s.id === id)?.amount).toBe(-125_000);
-
-    const complete = await mcp.callTool('update-schedule', { id, completed: true });
-    expect(complete.isError).toBe(false);
-    const active = JSON.parse((await mcp.callTool('get-schedules', {})).text) as Array<{ id: string }>;
-    expect(active.map((s) => s.id)).not.toContain(id);
-    const all = JSON.parse((await mcp.callTool('get-schedules', { includeCompleted: true })).text) as Array<
-      Record<string, unknown>
-    >;
-    expect(all.find((s) => s.id === id)?.completed).toBe(true);
-
-    expect((await mcp.callTool('delete-schedule', { id })).isError).toBe(false);
-    const afterDelete = JSON.parse((await mcp.callTool('get-schedules', { includeCompleted: true })).text) as Array<{
-      id: string;
-    }>;
-    expect(afterDelete.map((s) => s.id)).not.toContain(id);
   });
 
   it('writes an account note under the id the UI reads', async () => {

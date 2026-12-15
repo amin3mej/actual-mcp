@@ -19,11 +19,13 @@ import express, { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { isValidBearerToken } from './utils/bearer-auth.js';
+import { registerHealthCheck } from './utils/health-check.js';
 import { initActualApi, shutdownActualApi } from './actual-api.js';
 import { fetchAllAccounts } from './core/data/fetch-accounts.js';
 import { getActualConnection } from './integrations/actual/connection.js';
 import { createServer } from './server.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { redirectConsoleToStderr } from './utils/redirect-console.js';
 
 // Reason: dotenv@17 (dotenvx) prints to stdout by default, which breaks MCP stdio JSON parsing
 dotenv.config({ path: '.env', quiet: true } as Parameters<typeof dotenv.config>[0]);
@@ -32,6 +34,7 @@ dotenv.config({ path: '.env', quiet: true } as Parameters<typeof dotenv.config>[
 const {
   values: {
     sse: useSse,
+    stateless: useStatelessHttp,
     'enable-write': enableWrite,
     'enable-bearer': enableBearer,
     port,
@@ -41,6 +44,7 @@ const {
 } = parseArgs({
   options: {
     sse: { type: 'boolean', default: false },
+    stateless: { type: 'boolean', default: false },
     'enable-write': { type: 'boolean', default: false },
     'enable-bearer': { type: 'boolean', default: false },
     port: { type: 'string' },
@@ -51,6 +55,13 @@ const {
 });
 
 const resolvedPort = port ? parseInt(port, 10) : 3000;
+
+// Reason: in stdio mode stdout carries only JSON-RPC; @actual-app/api logs via
+// console.log ("[Breadcrumb]", "Loaded spreadsheet", ...) which would corrupt
+// the protocol stream, so route those to stderr before the API can log anything.
+if (!useSse && !testResources && !testCustom) {
+  redirectConsoleToStderr();
+}
 
 // Bearer authentication middleware
 const bearerAuth = (req: Request, res: Response, next: NextFunction): void => {
@@ -219,6 +230,7 @@ async function main(): Promise<void> {
   if (useSse) {
     const app = express();
     app.use(express.json());
+    registerHealthCheck(app);
 
     // Log bearer auth status
     if (enableBearer) {
@@ -230,6 +242,7 @@ async function main(): Promise<void> {
     // Per-connection maps for legacy SSE and streamable HTTP
     const legacySseConnections = new Map<string, { server: Server; transport: SSEServerTransport }>();
     const streamableSessions = new Map<string, { server: Server; transport: StreamableHTTPServerTransport }>();
+    const statelessRequests = new Set<() => Promise<void>>();
 
     const parseSessionHeader = (value: string | string[] | undefined): string | undefined => {
       if (!value) {
@@ -267,12 +280,34 @@ async function main(): Promise<void> {
 
     app.all(streamablePaths, bearerAuth, async (req: Request, res: Response) => {
       const sessionHeader = parseSessionHeader(req.headers['mcp-session-id']);
-      if (req.method === 'GET' && !sessionHeader && req.headers.accept?.includes('text/event-stream')) {
-        handleLegacySse(req, res);
-        return;
-      }
       const requestLabel = `${req.method} ${req.path}`;
       try {
+        if (useStatelessHttp) {
+          const requestServer = createServer({ enableWrite: !!enableWrite });
+          const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+            enableJsonResponse: true,
+          });
+          let closed = false;
+          const closeRequest = async (): Promise<void> => {
+            if (closed) return;
+            closed = true;
+            statelessRequests.delete(closeRequest);
+            await Promise.allSettled([requestServer.close(), transport.close()]);
+          };
+
+          statelessRequests.add(closeRequest);
+          res.once('close', () => void closeRequest());
+          await requestServer.connect(transport);
+          await transport.handleRequest(req, res, req.body);
+          return;
+        }
+
+        if (req.method === 'GET' && !sessionHeader && req.headers.accept?.includes('text/event-stream')) {
+          handleLegacySse(req, res);
+          return;
+        }
+
         let session = sessionHeader ? streamableSessions.get(sessionHeader) : undefined;
 
         if (!session) {
@@ -392,6 +427,9 @@ async function main(): Promise<void> {
       for (const [, session] of streamableSessions) {
         closures.push(session.server.close());
         closures.push(session.transport.close());
+      }
+      for (const closeRequest of statelessRequests) {
+        closures.push(closeRequest());
       }
 
       // Reason: the listener callback (and the SSE/StreamableHTTP transports it's
