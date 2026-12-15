@@ -47,6 +47,7 @@
     "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",

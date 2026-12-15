@@ -29,11 +29,9 @@ export class BalanceHistoryReportGenerator {
       })} ${month.year}${month.isPartial ? ' (partial)' : ''}`;
       const balance: string = formatAmount(month.balance);
 
-      let change = '';
-
       const changeFormatted: string = formatAmount(month.change);
       const direction: string = month.change! > 0 ? '↑' : month.change! < 0 ? '↓' : '';
-      change = `${direction} ${changeFormatted}`;
+      const change = `${direction} ${changeFormatted}`;
 
       if (account) {
         markdown += `| ${monthName} | ${balance} | ${change} | ${month.transactions} |\n`;
