@@ -78,9 +78,10 @@ export function buildSplitConversion(params: {
       // same 0-based descending offsets so children keep their relative order.
       sort_order: 0 - index,
     };
-    // Reason: split children should carry the parent's payee so they display
-    // consistently; only set it when the parent actually has one.
-    if (payee != null) child.payee = payee;
+    // Reason: a child keeps its own payee when one is given (including a transfer payee resolved
+    // from transfer_account_id); otherwise it carries the parent's payee so it displays consistently.
+    const childPayee = sub.payee ?? payee;
+    if (childPayee != null) child.payee = childPayee;
     if (sub.category !== undefined) child.category = sub.category;
     if (sub.notes !== undefined) child.notes = sub.notes;
     return child;

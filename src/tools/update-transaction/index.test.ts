@@ -5,9 +5,10 @@ import { handler, schema } from './index.js';
 vi.mock('../../actual-api.js', () => ({
   updateTransaction: vi.fn(),
   getTransactionById: vi.fn(),
+  getPayees: vi.fn(),
 }));
 
-import { updateTransaction, getTransactionById } from '../../actual-api.js';
+import { updateTransaction, getTransactionById, getPayees } from '../../actual-api.js';
 
 describe('update-transaction tool', () => {
   beforeEach(() => {
@@ -93,22 +94,6 @@ describe('update-transaction tool', () => {
       expect((result.content[0] as { text: string }).text).toContain('Updated fields: amount');
     });
 
-    it('should update with payee_name to create new payee', async () => {
-      vi.mocked(updateTransaction).mockResolvedValue(undefined);
-
-      const args = {
-        id: 'txn-123',
-        payee_name: 'New Grocery Store',
-      };
-
-      const result = await handler(args);
-
-      expect(updateTransaction).toHaveBeenCalledWith('txn-123', {
-        payee_name: 'New Grocery Store',
-      });
-      expect(result.isError).toBeUndefined();
-    });
-
     it('should update imported_payee field', async () => {
       vi.mocked(updateTransaction).mockResolvedValue(undefined);
 
@@ -189,6 +174,47 @@ describe('update-transaction tool', () => {
         ],
       });
       expect(result.isError).toBeUndefined();
+    });
+
+    it('should resolve transfer payee for a subtransaction of a split', async () => {
+      vi.mocked(updateTransaction).mockResolvedValue(undefined);
+      vi.mocked(getPayees).mockResolvedValue([
+        { id: 'payee-savings', name: 'Transfer: Savings', transfer_acct: 'savings-account-id' },
+      ]);
+
+      const args = {
+        id: 'txn-123',
+        subtransactions: [
+          { id: 'sub-1', amount: -3000, category: 'cat-groceries' },
+          { id: 'sub-2', amount: -2000, transfer_account_id: 'savings-account-id' },
+        ],
+      };
+
+      const result = await handler(args);
+
+      expect(getPayees).toHaveBeenCalled();
+      expect(updateTransaction).toHaveBeenCalledWith('txn-123', {
+        subtransactions: [
+          { id: 'sub-1', amount: -3000, category: 'cat-groceries' },
+          { id: 'sub-2', amount: -2000, payee: 'payee-savings' },
+        ],
+      });
+      expect(result.isError).toBeUndefined();
+    });
+
+    it('should return error when a subtransaction transfer payee is not found', async () => {
+      vi.mocked(getPayees).mockResolvedValue([]);
+
+      const args = {
+        id: 'txn-123',
+        subtransactions: [{ id: 'sub-1', amount: -2000, transfer_account_id: 'nonexistent-account-id' }],
+      };
+
+      const result = await handler(args);
+
+      expect(result.isError).toBe(true);
+      expect((result.content[0] as { text: string }).text).toContain('No transfer payee found');
+      expect(updateTransaction).not.toHaveBeenCalled();
     });
 
     it('should update multiple fields at once', async () => {
@@ -639,6 +665,34 @@ describe('update-transaction tool', () => {
       const result = await handler(args);
 
       expect(result.isError).toBe(true);
+    });
+
+    it('should reject payee_name instead of forwarding it to the API', async () => {
+      const args = {
+        id: 'txn-123',
+        payee_name: 'New Grocery Store',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any;
+
+      const result = await handler(args);
+
+      expect(result.isError).toBe(true);
+      expect((result.content[0] as { text: string }).text).toContain('payee_name is not supported');
+      expect(updateTransaction).not.toHaveBeenCalled();
+    });
+
+    it('should reject payee_name even when combined with other valid fields', async () => {
+      const args = {
+        id: 'txn-123',
+        amount: -5000,
+        payee_name: 'New Grocery Store',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any;
+
+      const result = await handler(args);
+
+      expect(result.isError).toBe(true);
+      expect(updateTransaction).not.toHaveBeenCalled();
     });
   });
 
