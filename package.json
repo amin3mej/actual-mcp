@@ -1,7 +1,7 @@
 {
-  "name": "actual-mcp",
-  "mcpName": "io.github.s-stefanov/actual-mcp",
-  "version": "1.15.1",
+  "name": "@amin3mej/actual-mcp",
+  "mcpName": "io.github.amin3mej/actual-mcp",
+  "version": "1.16.0",
   "description": "Actual Budget MCP server exposing API functionality",
   "private": false,
   "main": "build/index.js",
@@ -68,13 +68,13 @@
   "publishConfig": {
     "access": "public"
   },
-  "homepage": "https://github.com/s-stefanov/actual-mcp",
+  "homepage": "https://github.com/amin3mej/actual-mcp",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/s-stefanov/actual-mcp.git"
+    "url": "git+https://github.com/amin3mej/actual-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/s-stefanov/actual-mcp/issues"
+    "url": "https://github.com/amin3mej/actual-mcp/issues"
   },
   "keywords": [
     "mcp",

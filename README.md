@@ -2,6 +2,11 @@
 
 MCP server for integrating Actual Budget with Claude and other LLM assistants.
 
+> **About this fork:** this is a fork of [s-stefanov/actual-mcp](https://github.com/s-stefanov/actual-mcp) (MIT),
+> published on npm as `@amin3mej/actual-mcp`. It adds schedule tools and merges open upstream pull requests
+> that had not been released yet; each one is a merged PR in this repository, with its original author kept.
+> Docker images and the MCP Registry listing below still refer to the upstream project.
+
 ## Overview
 
 The Actual Budget MCP Server allows you to interact with your personal financial data from [Actual Budget](https://actualbudget.com/) using natural language through LLMs. It exposes your accounts, transactions, and financial metrics through the Model Context Protocol (MCP).
@@ -122,7 +127,7 @@ docker pull sstefanov/actual-mcp:latest
 1. Clone the repository:
 
 ```bash
-git clone https://github.com/s-stefanov/actual-mcp.git
+git clone https://github.com/amin3mej/actual-mcp.git
 cd actual-mcp
 ```
 
@@ -220,7 +225,7 @@ Add the following to your configuration...
   "mcpServers": {
     "actualBudget": {
       "command": "npx",
-      "args": ["-y", "actual-mcp", "--enable-write"],
+      "args": ["-y", "@amin3mej/actual-mcp", "--enable-write"],
       "env": {
         "ACTUAL_DATA_DIR": "path/to/your/data",
         "ACTUAL_PASSWORD": "your-password",
