@@ -127,6 +127,20 @@ describe('buildSplitConversion', () => {
     expect(payees).toEqual(['payee-9', 'payee-9']);
   });
 
+  it("should keep a child's own payee (e.g. a resolved transfer payee) over the parent's", () => {
+    const result = buildSplitConversion({
+      parentId: 'txn-1',
+      account: 'acc-1',
+      date: '2024-05-01',
+      payee: 'payee-9',
+      subtransactions: [{ amount: -1000, payee: 'transfer-payee-savings' }, { amount: -500 }],
+      generateId: makeGenerator(),
+    });
+
+    const payees = (result.subtransactions as Array<{ payee?: string }>).map((c) => c.payee);
+    expect(payees).toEqual(['transfer-payee-savings', 'payee-9']);
+  });
+
   it('should omit payee on children when the parent has none', () => {
     const withNull = buildSplitConversion({
       parentId: 'txn-1',
