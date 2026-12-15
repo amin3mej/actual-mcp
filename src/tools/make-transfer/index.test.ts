@@ -93,6 +93,19 @@ describe('make-transfer tool', () => {
       expect(makeTransfer).not.toHaveBeenCalled();
     });
 
+    it('should reject a split parent or split line', async () => {
+      vi.mocked(getTransactionById).mockImplementation(async (id) =>
+        id === 'from'
+          ? tx({ id, account: accountA, amount: -5000, is_parent: true })
+          : tx({ id, account: accountB, amount: 5000 })
+      );
+
+      const result = await handler({ fromId: 'from', toId: 'to' });
+      expect(result.isError).toBe(true);
+      expect((result.content[0] as { text: string }).text).toContain('Split transactions');
+      expect(makeTransfer).not.toHaveBeenCalled();
+    });
+
     it('should reject transactions in the same account', async () => {
       vi.mocked(getTransactionById).mockImplementation(async (id) =>
         tx({ id, account: accountA, amount: id === 'from' ? -5000 : 5000 })

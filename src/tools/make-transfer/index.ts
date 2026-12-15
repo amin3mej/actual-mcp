@@ -37,6 +37,11 @@ export async function handler(args: MakeTransferArgs): Promise<CallToolResult> {
     // Reason: validation mirrors loot-core/shared/transfer.ts `validForTransfer`.
     // Both must be in different accounts, amounts must cancel out, and neither
     // can already be part of an existing transfer pair.
+    // Reason: linking a split parent or one of its lines would leave the split's other lines
+    // and the transfer pair inconsistent; the app's Make Transfer is not offered for them either.
+    if (fromTx.is_parent || toTx.is_parent || fromTx.is_child || toTx.is_child) {
+      return error('Split transactions and their lines cannot be linked as a transfer.');
+    }
     if (fromTx.account === toTx.account) {
       return error('Both transactions are in the same account. A transfer requires two different accounts.');
     }

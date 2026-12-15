@@ -13,14 +13,60 @@ export interface BudgetFile {
 
 // Type definitions for tool arguments
 export const GetTransactionsArgsSchema = z.object({
-  accountId: z.string(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-  minAmount: z.number().optional(),
-  maxAmount: z.number().optional(),
-  categoryName: z.string().optional(),
-  payeeName: z.string().optional(),
-  limit: z.number().optional(),
+  accountId: z.string().optional().describe('Only return transactions from this account. Omit for all accounts.'),
+  startDate: z
+    .string()
+    .optional()
+    .describe(
+      'Earliest date (YYYY-MM-DD, inclusive). If both dates are omitted, defaults to the last 3 months. When ' +
+        'filtering by category, payee, notes, or uncategorized, an omitted date is left open instead.'
+    ),
+  endDate: z.string().optional().describe('Latest date (YYYY-MM-DD, inclusive).'),
+  minAmount: z.number().optional().describe('Minimum amount in currency units (e.g. -50 for $50 spent).'),
+  maxAmount: z.number().optional().describe('Maximum amount in currency units.'),
+  categoryId: z
+    .string()
+    .optional()
+    .describe('Only return transactions in this category. Takes precedence over categoryName.'),
+  categoryName: z
+    .string()
+    .optional()
+    .describe(
+      'Only return transactions in the category with this name (case-insensitive). An exact name match wins; ' +
+        'otherwise a single partial match is used. If several categories match, an error lists them so ' +
+        'categoryId can be passed instead.'
+    ),
+  payeeName: z.string().optional().describe('Only return transactions whose payee name contains this text.'),
+  notes: z
+    .string()
+    .optional()
+    .describe(
+      'Only return transactions whose notes contain this text (case-insensitive). A split is returned whole if ' +
+        'any of its lines matches.'
+    ),
+  uncategorized: z
+    .boolean()
+    .optional()
+    .describe(
+      'Only return transactions that still need a category — the same set as Actual\'s "Uncategorized" view: ' +
+        'on-budget accounts, excluding transfers between on-budget accounts. A split is returned whole if any ' +
+        'of its lines is uncategorized. Cannot be combined with categoryId or categoryName.'
+    ),
+  includePayeeHistory: z
+    .boolean()
+    .optional()
+    .describe(
+      'Append, for each payee in the results, the 3 categories most often used for that payee and how often. ' +
+        'Useful with uncategorized to suggest categories.'
+    ),
+  limit: z
+    .number()
+    .optional()
+    .describe(
+      'Maximum number of transactions to return, newest first. Defaults to 100 when filtering by category, ' +
+        'payee, notes, or uncategorized; otherwise all matches are returned.'
+    ),
+  offset: z.number().optional().describe('Number of transactions to skip, for paging through results with limit.'),
 });
 
 export type GetTransactionsArgs = z.infer<typeof GetTransactionsArgsSchema>;
@@ -42,9 +88,9 @@ export const MonthlySummaryArgsSchema = z.object({
 export type MonthlySummaryArgs = z.infer<typeof MonthlySummaryArgsSchema>;
 
 export const BalanceHistoryArgsSchema = z.object({
-  accountId: z.string(),
-  includeOffBudget: z.boolean().optional().default(false),
-  months: z.number().optional().default(3),
+  accountId: z.string().min(1).optional(),
+  includeOffBudget: z.boolean().default(false),
+  months: z.number().int().positive().default(3),
 });
 
 export type BalanceHistoryArgs = z.infer<typeof BalanceHistoryArgsSchema>;
@@ -70,6 +116,18 @@ export const UpdateSubtransactionSchema = z.object({
   amount: z.number().describe('Required for subtransactions. A currency amount as an integer'),
   category: z.string().optional().describe('The ID of the category for this subtransaction'),
   notes: z.string().optional().describe('Any additional notes for this subtransaction'),
+  payee: z
+    .string()
+    .optional()
+    .describe('An existing payee ID for this subtransaction. Overridden by transfer_account_id if both are given.'),
+  transfer_account_id: z
+    .string()
+    .optional()
+    .describe(
+      'The ID of the destination account for a transfer originating from this subtransaction (split leg). ' +
+        'When provided, the transfer payee is automatically resolved and the counterpart transaction is created ' +
+        'in the destination account. The amount should be negative (money leaving the source account).'
+    ),
 });
 
 export type UpdateSubtransaction = z.infer<typeof UpdateSubtransactionSchema>;
@@ -89,12 +147,6 @@ export const UpdateTransactionArgsSchema = z.object({
       'A currency amount as an integer representing the value without decimal places. For example, USD amount of $120.30 would be 12030'
     ),
   payee: z.string().optional().describe('An existing payee ID'),
-  payee_name: z
-    .string()
-    .optional()
-    .describe(
-      'If given, a payee will be created with this name. If this matches an already existing payee, that payee will be used.'
-    ),
   imported_payee: z
     .string()
     .optional()
@@ -112,7 +164,7 @@ export const UpdateTransactionArgsSchema = z.object({
     .array(UpdateSubtransactionSchema)
     .optional()
     .describe(
-      "An array of subtransactions for a split transaction. Replaces existing subtransactions. If amounts don't equal total amount, API call will succeed but error will show in app"
+      "An array of subtransactions for a split transaction. If the transaction is not already a split, providing these converts it into one (children inherit the parent's account and date). Replaces existing subtransactions. Do not set an account on subtransactions. The amounts must sum to the transaction total (a new amount on this update if provided, otherwise the existing total) or the update is rejected."
     ),
 });
 
@@ -126,6 +178,18 @@ export const SubtransactionSchema = z.object({
   amount: z.number().describe('Required for subtransactions. A currency amount as an integer'),
   category: z.string().optional().describe('The ID of the category for this subtransaction'),
   notes: z.string().optional().describe('Any additional notes for this subtransaction'),
+  payee: z
+    .string()
+    .optional()
+    .describe('An existing payee ID for this subtransaction. Overridden by transfer_account_id if both are given.'),
+  transfer_account_id: z
+    .string()
+    .optional()
+    .describe(
+      'The ID of the destination account for a transfer originating from this subtransaction (split leg). ' +
+        'When provided, the transfer payee is automatically resolved and the counterpart transaction is created ' +
+        'in the destination account. The amount should be negative (money leaving the source account).'
+    ),
 });
 
 export type Subtransaction = z.infer<typeof SubtransactionSchema>;
@@ -196,6 +260,18 @@ export const ImportSubtransactionSchema = z.object({
     ),
   category: z.string().optional().describe('The ID of the category for this subtransaction'),
   notes: z.string().optional().describe('Any additional notes for this subtransaction'),
+  payee: z
+    .string()
+    .optional()
+    .describe('An existing payee ID for this subtransaction. Overridden by transfer_account_id if both are given.'),
+  transfer_account_id: z
+    .string()
+    .optional()
+    .describe(
+      'The ID of the destination account for a transfer originating from this subtransaction (split leg). ' +
+        'When provided, the transfer payee is automatically resolved and the counterpart transaction is created ' +
+        'in the destination account. The amount should be negative (money leaving the source account).'
+    ),
 });
 
 // Schema for a single transaction item in a bulk import.
@@ -273,7 +349,6 @@ export interface CategoryGroupInfo {
   id: string;
   name: string;
   isIncome: boolean;
-  isSavingsOrInvestment: boolean;
 }
 
 export interface CategorySpending {
@@ -295,7 +370,6 @@ export interface MonthData {
   month: number;
   income: number;
   expenses: number;
-  investments: number;
   transactions: number;
 }
 
@@ -304,4 +378,92 @@ export interface MonthBalance {
   month: number;
   balance: number;
   transactions: number;
+}
+
+export const BudgetVsActualArgsSchema = z.object({
+  months: z.number().optional().default(3).describe('Number of most recent months to report on'),
+  categoryGroupName: z.string().optional().describe('Restrict the report to a single category group, by name'),
+  includeHidden: z.boolean().optional().default(false).describe('Include categories and groups marked hidden'),
+});
+
+export type BudgetVsActualArgs = z.infer<typeof BudgetVsActualArgsSchema>;
+
+export const NetWorthArgsSchema = z.object({
+  months: z.number().optional().default(12).describe('Number of most recent months to report on'),
+  includeOffBudget: z
+    .boolean()
+    .optional()
+    .default(true)
+    .describe('Include off-budget accounts. Defaults to true, since net worth normally covers every account.'),
+  includeClosed: z.boolean().optional().default(false).describe('Include closed accounts'),
+});
+
+export type NetWorthArgs = z.infer<typeof NetWorthArgsSchema>;
+
+export const CategoryTrendsArgsSchema = z.object({
+  months: z.number().optional().default(6).describe('Number of most recent months to report on'),
+  categoryNames: z.array(z.string()).optional().describe('Restrict the report to these categories, by name'),
+  categoryGroupName: z.string().optional().describe('Restrict the report to a single category group, by name'),
+  includeIncome: z.boolean().optional().default(false).describe('Include income categories'),
+});
+
+export type CategoryTrendsArgs = z.infer<typeof CategoryTrendsArgsSchema>;
+
+export const SpendingByPayeeArgsSchema = z.object({
+  startDate: z.string().optional().describe('Start date in YYYY-MM-DD format'),
+  endDate: z.string().optional().describe('End date in YYYY-MM-DD format'),
+  accountId: z.string().optional().describe('Restrict the report to a single account'),
+  limit: z.number().optional().default(20).describe('Maximum number of payees to list'),
+  includeIncome: z.boolean().optional().default(false).describe('Report income received instead of money spent'),
+});
+
+export type SpendingByPayeeArgs = z.infer<typeof SpendingByPayeeArgsSchema>;
+
+export const CashFlowArgsSchema = z.object({
+  months: z.number().optional().default(6).describe('Number of most recent months to report on'),
+  accountId: z.string().optional().describe('Restrict the report to a single account'),
+  interval: z
+    .enum(['monthly', 'weekly'])
+    .optional()
+    .default('monthly')
+    .describe('Bucket size for each row of the report'),
+});
+
+export type CashFlowArgs = z.infer<typeof CashFlowArgsSchema>;
+
+export interface BudgetMonthCategory {
+  id: string;
+  name: string;
+  group_id?: string;
+  is_income?: boolean;
+  hidden?: boolean;
+  budgeted?: number;
+  spent?: number;
+  balance?: number;
+  carryover?: boolean;
+}
+
+export interface BudgetMonthGroup {
+  id: string;
+  name: string;
+  is_income?: boolean;
+  hidden?: boolean;
+  budgeted?: number;
+  spent?: number;
+  balance?: number;
+  categories?: BudgetMonthCategory[];
+}
+
+export interface BudgetMonth {
+  month: string;
+  incomeAvailable: number;
+  lastMonthOverspent: number;
+  forNextMonth: number;
+  totalBudgeted: number;
+  toBudget: number;
+  fromLastMonth: number;
+  totalIncome: number;
+  totalSpent: number;
+  totalBalance: number;
+  categoryGroups: BudgetMonthGroup[];
 }
