@@ -162,6 +162,24 @@ export function createPayee(args: Record<string, unknown>): Promise<string> {
 }
 
 /**
+ * Fetch a single transaction by ID with its subtransactions grouped.
+ *
+ * Uses Actual's AQL query builder so one transaction can be looked up directly
+ * (the public getTransactions requires an account id and date range).
+ *
+ * @param id - The transaction id to look up
+ * @returns The grouped transaction (with a subtransactions array) or null when no transaction matches
+ */
+export function getTransactionById(id: string): Promise<TransactionEntity | null> {
+  return getActualConnection().run(async (actualLib) => {
+    const result = (await api.aqlQuery(
+      actualLib.q('transactions').filter({ id }).select(['*']).options({ splits: 'grouped' })
+    )) as { data: TransactionEntity[] };
+    return result.data?.[0] ?? null;
+  });
+}
+
+/**
  * Updates a payee with the supplied fields.
  */
 export function updatePayee(id: string, args: Record<string, unknown>): Promise<unknown> {
