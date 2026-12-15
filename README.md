@@ -18,7 +18,7 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 
 #### Transaction & Account Management
 
-- **`get-transactions`** - Retrieve and filter transactions by account, date, amount, category, or payee
+- **`get-transactions`** - Retrieve and filter transactions by account, date, amount, category, payee, or notes, or list only uncategorized ones. Can also show the categories each payee has had before, to help suggest categories
 - **`create-transaction`** - Create a new transaction in an account with optional category, payee, and notes
 - **`update-transaction`** - Update an existing transaction with new category, payee, notes, or amount
 - **`get-accounts`** - Retrieve a list of all accounts with their current balance and ID
@@ -65,6 +65,7 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 - **`create-payee`** - Create a new payee
 - **`update-payee`** - Update an existing payee's details
 - **`delete-payee`** - Delete a payee
+- **`merge-payees`** - Merge duplicate payees into a single target payee
 
 #### Rules
 
@@ -72,6 +73,15 @@ The Actual Budget MCP Server allows you to interact with your personal financial
 - **`create-rule`** - Create a new transaction rule with conditions and actions
 - **`update-rule`** - Update an existing transaction rule
 - **`delete-rule`** - Delete a transaction rule
+
+#### Schedules
+
+- **`get-schedules`** - List schedules (recurring and one-off bills and income) with account, payee, category, amount, recurrence and next date; optionally the next N dates of each
+- **`create-schedule`** - Create a schedule: account, payee and category by ID or name, amount in integer cents (exact, approximate or a range), monthly/weekly/yearly recurrence (every N periods, month days including the last day, end date or occurrence count, weekend handling), auto-posting, and links to existing transactions
+- **`update-schedule`** - Change only the given fields of a schedule, including its category (`null` removes it) and transaction links
+- **`delete-schedule`** - Delete a schedule by ID. Only schedules created in the same MCP session can be deleted unless `allowPreexisting: true` is passed
+
+> `create-schedule`, `update-schedule` and `delete-schedule` are write tools (`--enable-write`) and take `dryRun: true` to return what would change without saving.
 
 ### Prompts
 
@@ -140,6 +150,8 @@ export ACTUAL_BUDGET_SYNC_ID="your-budget-id"
 export ACTUAL_SYNC_TTL_MS="60000"
 ```
 
+Amounts are formatted with the budget's own currency and number format (in Actual: Settings → Formatting and Currency). A budget with no currency set gets plain numbers, since Actual itself is currency agnostic.
+
 Optional: separate encryption budget password
 
 If your Actual setup requires a different password to unlock the local/encrypted budget data than the server authentication password, you can set `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` in addition to `ACTUAL_PASSWORD`.
@@ -148,6 +160,17 @@ If your Actual setup requires a different password to unlock the local/encrypted
 # If server auth and encryption/unlock use different passwords
 export ACTUAL_BUDGET_ENCRYPTION_PASSWORD="your-encryption-password"
 ```
+
+Optional: OpenID servers (session token auth)
+
+If your Actual server uses OpenID login (for example Google) with `ACTUAL_OPENID_ENFORCE=true`, password login is disabled, so `ACTUAL_PASSWORD` can't be used. Instead, sign in to Actual in a browser and pass the resulting session token. It takes precedence over `ACTUAL_PASSWORD`.
+
+```bash
+export ACTUAL_SERVER_URL="https://your-actual-server.com"
+export ACTUAL_SESSION_TOKEN="your-session-token"
+```
+
+To find the token, sign in to Actual in your browser, open DevTools, and go to **Application → IndexedDB → actual → asyncStorage**. The value of the `user-token` key is your session token. It's a UUID (e.g. `3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c`), not a long JWT-style bearer token. You can check it with `curl -H "X-ACTUAL-TOKEN: <token>" https://your-actual-server.com/account/validate`, which should return `"validated": true`. Treat it like a password: it grants full access to your budgets. How long it stays valid depends on the server's `ACTUAL_TOKEN_EXPIRATION` setting. If it is invalid or expired, the MCP server still starts, but tool calls fail with `Authentication failed: invalid or expired session token`, because the server connects to Actual on the first request (`--test-resources` reports the error immediately). Sign in again, replace the token, and restart the MCP server.
 
 ### Connection lifecycle
 
@@ -279,6 +302,29 @@ header after a container restart; stateless mode safely ignores it instead of re
 `400 No valid session ID`. Stateful sessions remain the default, and the legacy `/sse` endpoint
 is unaffected.
 
+### Health check
+
+The HTTP server exposes a liveness endpoint at `GET /health` that returns `200` with
+`{"status":"ok"}` whenever the process is up. It is intentionally **not** protected by
+the bearer token.
+
+The Docker image is based on Alpine, which ships `wget` (but not `curl`). Add a healthcheck
+block to your container like this:
+
+**docker-compose.yml**
+
+```yaml
+services:
+  actual-mcp:
+    # ... elided ...
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+```
+
 ## Example Queries
 
 Once connected, you can ask Claude questions like:
@@ -334,7 +380,7 @@ npx @modelcontextprotocol/inspector node build/index.js
 
 ### E2E validation gate
 
-The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, and imports actually persist. It requires Docker to be running locally.
+The end-to-end test suite (`vitest.e2e.config.ts`) spins up a real Actual Budget server in a Docker container (via Testcontainers), seeds a budget, and drives it through a real MCP client over stdio to verify accounts, transactions, categories, payees, rules, schedules, and imports actually persist. It requires Docker to be running locally.
 
 In CI, the `e2e-test` job in `.github/workflows/pr-validation.yml` only runs on release-please PRs (branch prefix `release-please--`) or when a PR is given the `run-e2e` label — it does not run on every PR by default, since it needs Docker and takes longer than the standard checks.
 

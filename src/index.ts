@@ -19,11 +19,13 @@ import express, { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { isValidBearerToken } from './utils/bearer-auth.js';
+import { registerHealthCheck } from './utils/health-check.js';
 import { initActualApi, shutdownActualApi } from './actual-api.js';
 import { fetchAllAccounts } from './core/data/fetch-accounts.js';
 import { getActualConnection } from './integrations/actual/connection.js';
 import { createServer } from './server.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { redirectConsoleToStderr } from './utils/redirect-console.js';
 
 // Reason: dotenv@17 (dotenvx) prints to stdout by default, which breaks MCP stdio JSON parsing
 dotenv.config({ path: '.env', quiet: true } as Parameters<typeof dotenv.config>[0]);
@@ -53,6 +55,13 @@ const {
 });
 
 const resolvedPort = port ? parseInt(port, 10) : 3000;
+
+// Reason: in stdio mode stdout carries only JSON-RPC; @actual-app/api logs via
+// console.log ("[Breadcrumb]", "Loaded spreadsheet", ...) which would corrupt
+// the protocol stream, so route those to stderr before the API can log anything.
+if (!useSse && !testResources && !testCustom) {
+  redirectConsoleToStderr();
+}
 
 // Bearer authentication middleware
 const bearerAuth = (req: Request, res: Response, next: NextFunction): void => {
@@ -213,14 +222,15 @@ async function main(): Promise<void> {
     console.error('Warning: Neither ACTUAL_DATA_DIR nor ACTUAL_SERVER_URL is set.');
   }
 
-  if (process.env.ACTUAL_SERVER_URL && !process.env.ACTUAL_PASSWORD) {
-    console.error('Warning: ACTUAL_SERVER_URL is set but ACTUAL_PASSWORD is not.');
+  if (process.env.ACTUAL_SERVER_URL && !process.env.ACTUAL_PASSWORD && !process.env.ACTUAL_SESSION_TOKEN) {
+    console.error('Warning: ACTUAL_SERVER_URL is set but neither ACTUAL_PASSWORD nor ACTUAL_SESSION_TOKEN is.');
     console.error('If your server requires authentication, initialization will fail.');
   }
 
   if (useSse) {
     const app = express();
     app.use(express.json());
+    registerHealthCheck(app);
 
     // Log bearer auth status
     if (enableBearer) {

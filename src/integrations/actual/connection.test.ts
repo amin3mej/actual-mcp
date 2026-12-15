@@ -4,12 +4,14 @@ vi.mock('@actual-app/api', () => ({
   init: vi.fn(),
   getBudgets: vi.fn(),
   downloadBudget: vi.fn(),
+  getPreferences: vi.fn(),
   sync: vi.fn(),
   shutdown: vi.fn(),
 }));
 
 import * as api from '@actual-app/api';
-import { getActualConnection, resetActualConnectionForTests } from './connection.js';
+import { buildInitConfig, getActualConnection, resetActualConnectionForTests } from './connection.js';
+import { formatAmount, setAmountFormat } from '../../utils.js';
 
 /** A promise whose resolve/reject are exposed, for deterministic ordering control. */
 function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
@@ -76,6 +78,38 @@ describe('ActualConnection.ensureReady', () => {
     expect(vi.mocked(api.shutdown).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(api.init).mock.invocationCallOrder[1]
     );
+  });
+});
+
+describe('ActualConnection amount formatting', () => {
+  beforeEach(() => {
+    resetActualConnectionForTests();
+    vi.clearAllMocks();
+    vi.mocked(api.init).mockResolvedValue(undefined as never);
+    vi.mocked(api.getBudgets).mockResolvedValue([{ id: 'budget-1', cloudFileId: 'cloud-1' }] as never);
+    vi.mocked(api.downloadBudget).mockResolvedValue(undefined as never);
+    vi.mocked(api.shutdown).mockResolvedValue(undefined as never);
+    process.env.ACTUAL_SERVER_URL = 'https://example.invalid';
+    process.env.ACTUAL_PASSWORD = 'secret';
+  });
+
+  afterEach(() => {
+    resetActualConnectionForTests();
+    setAmountFormat({ defaultCurrencyCode: 'USD', numberFormat: 'comma-dot' });
+  });
+
+  it("formats amounts with the loaded budget's currency and number format", async () => {
+    vi.mocked(api.getPreferences).mockResolvedValue({ defaultCurrencyCode: 'EUR', numberFormat: 'comma-dot' } as never);
+    await getActualConnection().ensureReady();
+    expect(formatAmount(123456)).toBe('€1,234.56');
+  });
+
+  it('still connects, with the default format, when the preferences cannot be read', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.getPreferences).mockRejectedValue(new Error('prefs boom'));
+    await expect(getActualConnection().ensureReady()).resolves.toBeUndefined();
+    expect(formatAmount(123456)).toBe('$1,234.56');
+    errorSpy.mockRestore();
   });
 });
 
@@ -309,5 +343,80 @@ describe('ActualConnection.drainAndClose', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe('buildInitConfig', () => {
+  const saved = { ...process.env };
+
+  beforeEach(() => {
+    delete process.env.ACTUAL_SERVER_URL;
+    delete process.env.ACTUAL_PASSWORD;
+    delete process.env.ACTUAL_SESSION_TOKEN;
+  });
+
+  afterEach(() => {
+    process.env = { ...saved };
+    vi.restoreAllMocks();
+  });
+
+  it('uses the session token when ACTUAL_SESSION_TOKEN is set', () => {
+    process.env.ACTUAL_SERVER_URL = 'https://example.invalid';
+    process.env.ACTUAL_SESSION_TOKEN = 'token-123';
+    expect(buildInitConfig('/data')).toEqual({
+      dataDir: '/data',
+      serverURL: 'https://example.invalid',
+      sessionToken: 'token-123',
+    });
+  });
+
+  it('prefers the session token over the password and warns', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    process.env.ACTUAL_SERVER_URL = 'https://example.invalid';
+    process.env.ACTUAL_SESSION_TOKEN = 'token-123';
+    process.env.ACTUAL_PASSWORD = 'secret';
+    expect(buildInitConfig('/data')).toEqual({
+      dataDir: '/data',
+      serverURL: 'https://example.invalid',
+      sessionToken: 'token-123',
+    });
+    expect(consoleError).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to password auth when no session token is set', () => {
+    process.env.ACTUAL_SERVER_URL = 'https://example.invalid';
+    process.env.ACTUAL_PASSWORD = 'secret';
+    expect(buildInitConfig('/data')).toEqual({
+      dataDir: '/data',
+      serverURL: 'https://example.invalid',
+      password: 'secret',
+    });
+  });
+
+  it('ignores credentials when no server URL is set', () => {
+    process.env.ACTUAL_SESSION_TOKEN = 'token-123';
+    process.env.ACTUAL_PASSWORD = 'secret';
+    expect(buildInitConfig('/data')).toEqual({ dataDir: '/data' });
+  });
+});
+
+describe('ActualConnection auth failures', () => {
+  beforeEach(() => {
+    resetActualConnectionForTests();
+    vi.clearAllMocks();
+    process.env.ACTUAL_SERVER_URL = 'https://example.invalid';
+    process.env.ACTUAL_SESSION_TOKEN = 'expired-token';
+    delete process.env.ACTUAL_PASSWORD;
+  });
+
+  afterEach(() => {
+    delete process.env.ACTUAL_SESSION_TOKEN;
+    resetActualConnectionForTests();
+  });
+
+  it('surfaces an expired session token error from api.init', async () => {
+    vi.mocked(api.init).mockRejectedValueOnce(new Error('Authentication failed: invalid or expired session token'));
+    await expect(getActualConnection().ensureReady()).rejects.toThrow('expired session token');
+    expect(api.init).toHaveBeenCalledWith(expect.objectContaining({ sessionToken: 'expired-token' }));
   });
 });
